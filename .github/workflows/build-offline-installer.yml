@@ -62,18 +62,61 @@ jobs:
           cd "$work/$bundle_dir"
 
           echo "=== 包内平台 ==="
-          ./install.sh --list
+          variants=()
+          for dir in binaries/*/; do
+            variant="$(basename "$dir")"
+            [[ -f "$dir/opencode" ]] && variants+=("$variant")
+          done
+          if [[ ${#variants[@]} -eq 0 ]]; then
+            echo "错误: 离线包中没有任何二进制"
+            exit 1
+          fi
+          printf '  - %s\n' "${variants[@]}"
 
-          echo "=== 执行离线安装（模拟目标机器） ==="
-          ./install.sh --install-dir "$work/bin" --no-modify-path
+          echo "=== 校验各平台二进制的架构与完整性 ==="
+          for variant in "${variants[@]}"; do
+            case "$variant" in
+              linux-x64*)   expected="x86-64" ;;
+              linux-arm64*) expected="ARM aarch64" ;;
+              *) echo "错误: 未知平台变体: $variant"; exit 1 ;;
+            esac
+            if ! file "binaries/$variant/opencode" | grep -q "$expected"; then
+              echo "错误: $variant 二进制架构不符（期望 $expected）"
+              file "binaries/$variant/opencode"
+              exit 1
+            fi
+          done
+          sha256sum -c --status SHA256SUMS
+          echo "OK"
 
-          echo "=== 验证安装结果（期望包含 $resolved） ==="
-          main_out="$("$work/bin/opencode" --version)"
-          shim_out="$("$work/bin/opencode2" --version)"
-          echo "opencode  -> $main_out"
-          echo "opencode2 -> $shim_out"
-          [[ "$main_out" == *"$resolved"* ]] || { echo "版本不符: $main_out"; exit 1; }
-          [[ "$shim_out" == *"$resolved"* ]] || { echo "版本不符: $shim_out"; exit 1; }
+          case "$(uname -m)" in
+            x86_64|amd64)  native_variants=(linux-x64 linux-x64-baseline) ;;
+            aarch64|arm64) native_variants=(linux-arm64) ;;
+            *)             native_variants=() ;;
+          esac
+
+          has_native=false
+          for nv in "${native_variants[@]}"; do
+            if [[ " ${variants[*]} " == *" $nv "* ]]; then
+              has_native=true
+              break
+            fi
+          done
+
+          if [[ "$has_native" == true ]]; then
+            echo "=== 执行离线安装（模拟目标机器） ==="
+            ./install.sh --install-dir "$work/bin" --no-modify-path
+
+            echo "=== 验证安装结果（期望包含 $resolved） ==="
+            main_out="$("$work/bin/opencode" --version)"
+            shim_out="$("$work/bin/opencode2" --version)"
+            echo "opencode  -> $main_out"
+            echo "opencode2 -> $shim_out"
+            [[ "$main_out" == *"$resolved"* ]] || { echo "版本不符: $main_out"; exit 1; }
+            [[ "$shim_out" == *"$resolved"* ]] || { echo "版本不符: $shim_out"; exit 1; }
+          else
+            echo "::notice::当前构建机架构为 $(uname -m)，离线包不含可原生运行的二进制（包含: ${variants[*]}）；已完成 SHA256 与二进制架构校验，跳过实际安装。"
+          fi
 
       - name: Upload artifacts
         if: ${{ inputs.upload_artifact }}

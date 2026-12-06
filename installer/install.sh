@@ -197,7 +197,7 @@ else
         fi
     done <<< "$detected"
     if [[ ${#candidates[@]} -eq 0 ]]; then
-        die "离线包中没有可用于当前机器的二进制（包含: $(bundled_variants | tr '\n' ' ')）"
+        die "离线包中没有可用于当前机器（$(uname -m)）的二进制；包内包含: $(bundled_variants | tr '\n' ' ')"
     fi
 fi
 
