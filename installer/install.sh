@@ -108,7 +108,7 @@ fi
 
 # ---------- 平台识别（与官方安装器一致的规则） ----------
 detect_variant_candidates() {
-    local raw_os arch is_musl=false needs_baseline=false
+    local raw_os arch is_musl=false needs_baseline=false ldd_version
 
     raw_os="$(uname -s)"
     if [[ "$raw_os" != "Linux" ]]; then
@@ -124,8 +124,12 @@ detect_variant_candidates() {
 
     if [[ -f /etc/alpine-release ]]; then
         is_musl=true
-    elif command -v ldd >/dev/null 2>&1 && ldd --version 2>&1 | grep -qi musl; then
-        is_musl=true
+    elif command -v ldd >/dev/null 2>&1; then
+        # musl 的 ldd 在 --version 时退出码为 1，在 pipefail 下会令管道整体失败
+        ldd_version="$(ldd --version 2>&1 || true)"
+        if grep -qi musl <<<"$ldd_version"; then
+            is_musl=true
+        fi
     fi
 
     if [[ "$arch" == "x64" ]]; then
